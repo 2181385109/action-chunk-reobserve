@@ -28,6 +28,15 @@ def same(a, b) -> bool:
     return a == b
 
 
+def same_metric(key, saved, computed) -> bool:
+    # PushT 引入 skipped_overlap 之前的汇总只有四项。补零后仍需与 CSV 重算值完全一致。
+    if (key == "push_status_counts" and isinstance(saved, dict)
+            and saved.keys() == {"pushed", "zero", "skipped_lifted", "not_reached"}
+            and all(type(n) is int and n >= 0 for n in saved.values())):
+        saved = dict(saved, skipped_overlap=0)
+    return same(saved, computed)
+
+
 def check(run_dir: Path, write: bool = False) -> bool:
     run_dir = Path(run_dir)
     m = summarize_csv(run_dir / "episodes.csv")
@@ -38,7 +47,7 @@ def check(run_dir: Path, write: bool = False) -> bool:
     ok = True
     if sp.exists():
         s = json.loads(sp.read_text(encoding="utf-8"))
-        diff = {k: (s["metrics"].get(k), v) for k, v in m.items() if not same(s["metrics"].get(k), v)}
+        diff = {k: (s["metrics"].get(k), v) for k, v in m.items() if not same_metric(k, s["metrics"].get(k), v)}
         ok = not diff
         print(f"[summarize] {run_dir}: {'一致' if ok else '不一致'}" + ("" if ok else f" {diff}"))
         if write:

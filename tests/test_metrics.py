@@ -95,6 +95,33 @@ def test_summary_recomputable_from_csv(tmp_path):
     assert r.returncode == 1
 
 
+def test_summary_before_skipped_overlap(tmp_path):
+    rows = _fake_rows()
+    for row in rows:
+        row.update(perturb_kind="push", perturb_strength=0.02, push_status="pushed", push_d_actual=0.02)
+
+    def check(counts, expected):
+        path = tmp_path / "episodes.csv"
+        with path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=EPISODE_COLUMNS)
+            writer.writeheader()
+            writer.writerows(rows)
+        metrics = dict(summarize_csv(path), push_status_counts=counts)
+        summary = tmp_path / "summary.json"
+        summary.write_text(json.dumps(dict(metrics=metrics)), encoding="utf-8")
+        result = subprocess.run([sys.executable, str(ROOT / "scripts" / "summarize.py"), str(tmp_path)],
+                                capture_output=True, text=True)
+        assert result.returncode == expected, result.stdout + result.stderr
+
+    old = dict(pushed=len(rows), zero=0, skipped_lifted=0, not_reached=0)
+    check(old, 0)
+    check(dict(old, pushed=len(rows) - 1), 1)
+    check({k: v for k, v in old.items() if k != "zero"}, 1)
+    check(dict(old, zero=False), 1)
+    rows[0]["push_status"] = "skipped_overlap"
+    check(dict(old, pushed=len(rows) - 1), 1)
+
+
 def test_resume_drops_incomplete_batch(tmp_path):
     from chunkre.config import EvalConfig
     from chunkre.runner import _read_done_batches
